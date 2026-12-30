@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TraceLock — Execution-Verified Code Comprehension</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="stripes" aria-hidden="true">
+        <span class="s1"></span><span class="s2"></span><span class="s3"></span>
+      </div>
+      <div>
+        <div class="brand-name">TraceLock</div>
+        <div class="brand-sub">Execution-Verified Code Comprehension &nbsp;·&nbsp; OpenVerse '26 MVP</div>
+      </div>
+    </div>
+    <nav class="step-nav" id="stepNav">
+      <button class="step-pill active" data-view="analyze"><span>01</span> AST Map</button>
+      <button class="step-pill" data-view="fault"><span>02</span> Fault Sandbox</button>
+      <button class="step-pill" data-view="trace"><span>03</span> Trace Defense</button>
+      <button class="step-pill" data-view="receipt"><span>04</span> Signed Receipt</button>
+      <button class="step-pill verify-pill" data-view="verify">Verify Hash</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: ANALYZE & AST MAP -->
+    <section class="view active" id="view-analyze">
+      <div class="hero-card">
+        <div class="hero-left">
+          <div class="eyebrow">01 — AST &amp; DEPENDENCY MAPPING</div>
+          <h1>Prove you understand the exact code you shipped.</h1>
+          <p class="lead">
+            TraceLock parses a Python repository's AST, ranks load-bearing modules, injects one real subtle bug inside an ephemeral sandbox, tests counterfactual call-path reasoning, and issues a tamper-evident SHA-256 receipt.
+          </p>
+          <div class="analyze-form">
+            <div class="field">
+              <label for="candidateInput">Builder / Student Name</label>
+              <input id="candidateInput" type="text" value="Shaik Fouzia Firdouz" placeholder="Enter candidate name" />
+            </div>
+            <div class="field field-wide">
+              <label for="repoInput">Public GitHub URL or Bundled Sample</label>
+              <input id="repoInput" type="text" value="paypulse_ledger" placeholder="paypulse_ledger or https://github.com/user/repo" />
+            </div>
+            <button class="btn btn-primary" id="btnAnalyze">Analyze Repository →</button>
+          </div>
+          <div class="status-line" id="analyzeStatus">Ready. Using bundled fintech sample repository <code>sample_repos/paypulse_ledger</code> (zero setup).</div>
+        </div>
+        <div class="hero-right">
+          <div class="badge-stack">
+            <div class="mini-stat"><span class="num" id="kpiFiles">—</span><span class="lbl">Source Files</span></div>
+            <div class="mini-stat"><span class="num" id="kpiLoc">—</span><span class="lbl">Lines Parsed</span></div>
+            <div class="mini-stat"><span class="num" id="kpiFuncs">—</span><span class="lbl">Functions</span></div>
+            <div class="mini-stat"><span class="num" id="kpiParse">—</span><span class="lbl">AST Parse</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="analysisResults" style="display:none;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">CRITICALITY RANKING</div>
+              <h2>Load-Bearing Modules</h2>
+            </div>
+            <span class="chip chip-teal" id="repoLabelChip">paypulse_ledger</span>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Role</th>
+                <th>Fan-In / Out</th>
+                <th>Score</th>
+              </tr>
+            </thead>
+            <tbody id="criticalTableBody"></tbody>
+          </table>
+          <div class="formula-note">
+            <strong>Scoring:</strong> <code>3.0×fan_in + 1.5×fan_out + 0.9×cyclomatic + 1.2×min(risk_keywords, 6)</code>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">STATIC IMPORT GRAPH</div>
+              <h2>Module Dependency Map</h2>
+            </div>
+            <button class="btn btn-sm btn-accent" id="btnGotoFault">Proceed to Fault Injection →</button>
+          </div>
+          <div class="graph-box" id="depGraphBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: FAULT SANDBOX -->
+    <section class="view" id="view-fault">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">02 — SANDBOXED FAULT INJECTION</div>
+          <h1>Inject one subtle, real bug — confirm genuine failure.</h1>
+        </div>
+        <div class="sandbox-tag">Isolated Temp-Dir · Sanitized Env · 8s Timeout</div>
+      </div>
+
+      <div class="fault-picker" id="faultPicker"></div>
+
+      <div class="grid-2" id="faultResults" style="display:none;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">UNIFIED DIFF (SANDBOX ONLY)</div>
+              <h2 id="faultTitle">Fault Diff</h2>
+            </div>
+            <span class="chip chip-danger" id="faultBadge">BUG INJECTED</span>
+          </div>
+          <p class="muted" id="faultDesc"></p>
+          <pre class="code-box diff-box" id="faultDiffBox"></pre>
+          <div class="action-row">
+            <button class="btn btn-primary" id="btnGotoTrace">Open 5-Min Trace Defense →</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">REAL SUBPROCESS EXECUTION</div>
+              <h2>Baseline vs. Faulty Test Run</h2>
+            </div>
+          </div>
+          <div class="run-compare">
+            <div class="run-box pass">
+              <div class="run-title">Baseline Repo</div>
+              <div class="run-status" id="baseStatus">PASS</div>
+              <div class="run-meta" id="baseMeta">6 tests</div>
+            </div>
+            <div class="arrow">→</div>
+            <div class="run-box fail">
+              <div class="run-title">After Fault Injection</div>
+              <div class="run-status" id="badStatus">FAIL</div>
+              <div class="run-meta" id="badMeta">1 failure</div>
+            </div>
+          </div>
+          <pre class="code-box terminal-box" id="faultTerminalBox"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: COUNTERFACTUAL TRACE DEFENSE -->
+    <section class="view" id="view-trace">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">03 — COUNTERFACTUAL "TRACE" DEFENSE</div>
+          <h1>Trace the call path &amp; patch the live bug.</h1>
+        </div>
+        <div class="timer-box" id="timerBox">⏱ 05:00</div>
+      </div>
+
+      <div class="grid-trace">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">PART A · CALL-GRAPH GROUND TRUTH</div>
+              <h2>3 Counterfactual Questions</h2>
+            </div>
+          </div>
+          <div id="questionsContainer"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">PART B · LIVE SANDBOX PATCH</div>
+              <h2 id="editorFileTitle">ledger.py</h2>
+            </div>
+            <button class="btn btn-sm btn-ghost" id="btnHintToggle">Show Hint</button>
+          </div>
+          <div class="hint-bar" id="hintBar" style="display:none;"></div>
+          <textarea class="code-editor" id="patchEditor" spellcheck="false"></textarea>
+          <div class="editor-footer">
+            <span class="muted small">Your patch runs inside an isolated temp sandbox — the original repository is never modified.</span>
+            <button class="btn btn-accent" id="btnEvaluate">Run Sandbox &amp; Sign Receipt ✓</button>
+          </div>
+          <div id="evalStatus" class="status-line"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: SIGNED RECEIPT -->
+    <section class="view" id="view-receipt">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">04 — TAMPER-EVIDENT VERIFICATION</div>
+          <h1>Signed Comprehension Receipt</h1>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-ghost" id="btnDownloadJson">Download JSON</button>
+          <button class="btn btn-primary" id="btnTestTamper">Simulate 1-Byte Tamper →</button>
+        </div>
+      </div>
+
+      <div class="receipt-shell" id="receiptShell">
+        <div class="receipt-card">
+          <div class="receipt-top">
+            <div class="brand">
+              <div class="stripes" aria-hidden="true">
+                <span class="s1"></span><span class="s2"></span><span class="s3"></span>
+              </div>
+              <div>
+                <div class="brand-name dark">TraceLock Receipt</div>
+                <div class="receipt-id" id="rId">TL-XXXX</div>
+              </div>
+            </div>
+            <div class="verdict-pill" id="rVerdict">VERIFIED</div>
+          </div>
+
+          <div class="receipt-metrics">
+            <div class="score-ring-wrap">
+              <div class="score-ring" id="rScoreRing"><span id="rScoreNum">100</span><small>/100</small></div>
+              <div class="muted small">Comprehension Score</div>
+            </div>
+            <div class="receipt-details">
+              <div><span class="k">Candidate</span><span class="v" id="rCandidate">—</span></div>
+              <div><span class="k">Repository</span><span class="v" id="rRepo">—</span></div>
+              <div><span class="k">Trace Defense</span><span class="v" id="rTrace">—</span></div>
+              <div><span class="k">Live Sandbox Fix</span><span class="v" id="rPatch">—</span></div>
+              <div><span class="k">Defense Duration</span><span class="v" id="rDuration">—</span></div>
+              <div><span class="k">Issued (UTC)</span><span class="v" id="rIssued">—</span></div>
+            </div>
+            <div class="fp-box">
+              <div id="rMatrix"></div>
+              <div class="fp-caption">SHA-256 Digest Matrix</div>
+            </div>
+          </div>
+
+          <div class="modules-row">
+            <div class="k">Critical Modules Defended</div>
+            <div id="rModules" class="chip-row"></div>
+          </div>
+
+          <div class="crypto-block">
+            <div><span class="crypto-label">PAYLOAD SHA-256</span><code id="rSha">—</code></div>
+            <div><span class="crypto-label">HMAC-SHA256 SIG</span><code id="rSig">—</code></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">EXECUTION &amp; GRADING BREAKDOWN</div>
+              <h2>Trace Defense Results</h2>
+            </div>
+          </div>
+          <div id="traceResultsList"></div>
+          <pre class="code-box terminal-box" id="patchTerminalBox" style="margin-top:12px;"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: LIVE TAMPER VERIFIER -->
+    <section class="view" id="view-verify">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">CRYPTOGRAPHIC INTEGRITY CHECK</div>
+          <h1>Verify a Comprehension Receipt</h1>
+        </div>
+      </div>
+      <div class="card">
+        <p class="muted">Paste any TraceLock receipt JSON below. Even changing a single digit in <code>comprehension_score</code> or flipping one hex character in <code>signature_hmac_sha256</code> invalidates verification immediately.</p>
+        <textarea class="code-editor verify-editor" id="verifyInput" spellcheck="false" placeholder='{"payload": {...}, "payload_sha256": "...", "signature_hmac_sha256": "..."}'></textarea>
+        <div class="action-row">
+          <button class="btn btn-primary" id="btnVerifyNow">Verify Cryptographic Signature</button>
+          <button class="btn btn-ghost" id="btnLoadValid">Reset to Valid Receipt</button>
+          <button class="btn btn-danger-outline" id="btnMutateOneByte">Mutate Score by 1 Point</button>
+        </div>
+        <div class="verify-banner" id="verifyResult" style="display:none;"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

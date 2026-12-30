@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tracelock
+    runtime: python
+    plan: free
+    buildCommand: "python test_tracelock.py"
+    startCommand: "python server.py"
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: TRACELOCK_SIGNING_SECRET
+        generateValue: true
