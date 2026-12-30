@@ -159,6 +159,8 @@ class TraceLockHandler(BaseHTTPRequestHandler):
                 self._handle_analyze(payload)
             elif parsed.path == "/api/inject":
                 self._handle_inject(payload)
+            elif parsed.path == "/api/test-patch":
+                self._handle_test_patch(payload)
             elif parsed.path == "/api/evaluate":
                 self._handle_evaluate(payload)
             elif parsed.path == "/api/verify":
@@ -269,6 +271,22 @@ class TraceLockHandler(BaseHTTPRequestHandler):
             "diff": diff,
             "editor_source": mutated_source,
         })
+
+    def _handle_test_patch(self, payload: dict) -> None:
+        session_id = payload.get("session_id", "")
+        with STORE_LOCK:
+            sess = SESSIONS.get(session_id)
+        if not sess or not sess.get("active_fault"):
+            self._send_json({"error": "No active fault session. Inject a fault first."}, status=400)
+            return
+        patched_source = payload.get("patched_source", "")
+        target_file = sess["active_fault"]["file"]
+        patch_run = run_repo_tests(
+            Path(sess["repo_path"]),
+            overrides={target_file: patched_source},
+            language=sess["language"],
+        )
+        self._send_json({"target_file": target_file, "patch_run": patch_run})
 
     def _handle_evaluate(self, payload: dict) -> None:
         session_id = payload.get("session_id", "")

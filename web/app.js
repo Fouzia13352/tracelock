@@ -7,6 +7,7 @@
     selectedFaultId: null,
     lastInject: null,
     lastReceipt: null,
+    patchTestedPassed: null,
     timerHandle: null,
     secondsLeft: 300,
     sandboxInfo: null,
@@ -25,8 +26,96 @@
     document.querySelector(`.step-pill[data-view="${name}"]`)?.classList.add("done");
   }
 
+  function countAnswered() {
+    let done = 0;
+    state.questions.forEach((q) => {
+      if (document.querySelector(`input[name="q_${q.id}"]:checked`)) done++;
+    });
+    return done;
+  }
+
+  function setTimelineStage(stageKey, statusClass, subText) {
+    const el = document.querySelector(`.tl-step[data-stage="${stageKey}"]`);
+    if (!el) return;
+    el.classList.remove("active", "done", "failed", "upcoming");
+    el.classList.add(statusClass);
+    const node = el.querySelector(".tl-node");
+    const order = { analyze: "1", fault: "2", questions: "3", patch: "4", receipt: "5" };
+    if (node) node.textContent = statusClass === "done" ? "✓" : order[stageKey];
+    const subId = {
+      analyze: "tlSubAnalyze",
+      fault: "tlSubFault",
+      questions: "tlSubQuestions",
+      patch: "tlSubPatch",
+      receipt: "tlSubReceipt",
+    }[stageKey];
+    if (subId && subText !== undefined) $(subId).textContent = subText;
+  }
+
+  function updateTimeline() {
+    const answered = countAnswered();
+    const totalQ = state.questions.length;
+    const dot = $("timelineLiveDot");
+
+    if (!state.analysis) {
+      setTimelineStage("analyze", "active", "Awaiting analysis");
+      setTimelineStage("fault", "upcoming", "Pending step 1");
+      setTimelineStage("questions", "upcoming", "Pending step 2");
+      setTimelineStage("patch", "upcoming", "Not tested yet");
+      setTimelineStage("receipt", "upcoming", "No receipt yet");
+      $("timelineStatusText").textContent = "Next: Analyze a Python or JavaScript repository";
+      dot.classList.remove("complete");
+      return;
+    }
+
+    setTimelineStage("analyze", "done", `${state.analysis.repo_name} (${state.analysis.language})`);
+
+    if (!state.lastInject) {
+      setTimelineStage("fault", "active", "Ready to inject");
+      setTimelineStage("questions", "upcoming", `0 / ${totalQ} ready`);
+      setTimelineStage("patch", "upcoming", "Pending step 2");
+      setTimelineStage("receipt", "upcoming", "No receipt yet");
+      $("timelineStatusText").textContent = "Next: Inject a subtle logic bug in Step 02";
+      dot.classList.remove("complete");
+      return;
+    }
+
+    setTimelineStage("fault", state.lastInject.fault_detected ? "done" : "failed", state.lastInject.fault_detected ? "PASS → FAIL confirmed" : "Unconfirmed");
+
+    if (state.lastReceipt) {
+      setTimelineStage("questions", answered === totalQ ? "done" : "active", `${answered} / ${totalQ} answered`);
+      setTimelineStage("patch", state.lastReceipt.payload.test_summary.student_patch_passed_tests ? "done" : "failed", state.lastReceipt.payload.test_summary.student_patch_passed_tests ? "All tests passed" : "Tests failed");
+      setTimelineStage("receipt", "done", state.lastReceipt.payload.receipt_id);
+      $("timelineStatusText").textContent = `Completed — ${state.lastReceipt.payload.verdict} (${state.lastReceipt.payload.comprehension_score}/100)`;
+      dot.classList.add("complete");
+      return;
+    }
+
+    setTimelineStage("questions", answered === totalQ && totalQ > 0 ? "done" : "active", `${answered} / ${totalQ} answered`);
+    if (state.patchTestedPassed === true) {
+      setTimelineStage("patch", "done", "Quick test passed");
+    } else if (state.patchTestedPassed === false) {
+      setTimelineStage("patch", "failed", "Quick test failing");
+    } else {
+      setTimelineStage("patch", answered > 0 ? "active" : "upcoming", "Not tested yet");
+    }
+    setTimelineStage("receipt", answered === totalQ && state.patchTestedPassed === true ? "active" : "upcoming", "No receipt yet");
+    $("timelineStatusText").textContent = answered < totalQ
+      ? `In progress: ${totalQ - answered} question(s) left + live patch`
+      : state.patchTestedPassed === true
+        ? "Next: Click Finish & Sign Ed25519 Receipt"
+        : "Next: Fix the bug in Step 03 and test your patch";
+    dot.classList.remove("complete");
+  }
+
   document.querySelectorAll(".step-pill").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  document.querySelectorAll("[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.jump));
+  });
+  document.querySelectorAll(".tl-step").forEach((li) => {
+    li.addEventListener("click", () => switchView(li.dataset.nav));
   });
 
   document.querySelectorAll(".sample-pill").forEach((pill) => {
@@ -45,6 +134,13 @@
       .replace(/>/g, "&gt;");
   }
 
+  function updateEditorLineCount() {
+    const text = $("patchEditor").value;
+    const count = text ? text.split("\n").length : 0;
+    $("editorLineCount").textContent = `${count} lines`;
+  }
+  $("patchEditor").addEventListener("input", updateEditorLineCount);
+
   async function initHealth() {
     try {
       const res = await fetch("/api/health");
@@ -58,9 +154,11 @@
         $("pkId").textContent = data.public_key.key_id;
         $("pkHex").textContent = data.public_key.public_key_hex;
       }
-    } catch {}
+    } catch {
+      $("pkId").textContent = "Unavailable (server offline)";
+      $("pkHex").textContent = "Start server.py to load active Ed25519 key.";
+    }
 
-    // Support shareable public verification links (?verify=TL-XXXX)
     const params = new URLSearchParams(window.location.search);
     const verifyId = params.get("verify");
     if (verifyId) {
@@ -68,6 +166,7 @@
       switchView("verify");
       lookupReceipt(verifyId);
     }
+    updateTimeline();
   }
 
   async function runSecurityTest() {
@@ -93,7 +192,7 @@
   }
 
   function renderDiff(diffText) {
-    const html = diffText
+    $("faultDiffBox").innerHTML = diffText
       .split("\n")
       .map((line) => {
         if (line.startsWith("+") && !line.startsWith("+++")) return `<span class="diff-add">${esc(line)}</span>`;
@@ -102,7 +201,6 @@
         return esc(line);
       })
       .join("\n");
-    $("faultDiffBox").innerHTML = html;
   }
 
   function renderDepGraph(analysis) {
@@ -111,16 +209,20 @@
     const edges = analysis.import_edges.filter((e) => !e.is_test);
 
     const w = 520, h = 265;
-    const layoutMap = {
-      api: [100, 62],
-      auth: [100, 198],
-      ledger: [275, 130],
-      fees: [432, 68],
-      audit: [432, 196],
-      checkout: [110, 130],
-      inventory: [290, 198],
-      pricing: [430, 130],
-    };
+    const layoutMap = analysis.language === "javascript"
+      ? {
+          checkout: [108, 132],
+          auth: [345, 58],
+          inventory: [345, 132],
+          pricing: [345, 206],
+        }
+      : {
+          api: [100, 62],
+          auth: [100, 198],
+          ledger: [275, 130],
+          fees: [432, 68],
+          audit: [432, 196],
+        };
     const positions = {};
     mods.forEach((m, i) => {
       if (layoutMap[m.name]) {
@@ -147,9 +249,7 @@
         const dx = x2 - x1, dy = y2 - y1;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist, uy = dy / dist;
-        const sx = x1 + ux * 50, sy = y1 + uy * 24;
-        const ex = x2 - ux * 54, ey = y2 - uy * 26;
-        return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#7A9496" stroke-width="2" marker-end="url(#arrowHead)" />`;
+        return `<line x1="${(x1 + ux * 50).toFixed(1)}" y1="${(y1 + uy * 24).toFixed(1)}" x2="${(x2 - ux * 54).toFixed(1)}" y2="${(y2 - uy * 26).toFixed(1)}" stroke="#7A9496" stroke-width="2" marker-end="url(#arrowHead)" />`;
       })
       .join("");
 
@@ -202,11 +302,8 @@
   }
 
   function updateQProgress() {
-    let done = 0;
-    state.questions.forEach((q) => {
-      if (document.querySelector(`input[name="q_${q.id}"]:checked`)) done++;
-    });
-    $("qProgressChip").textContent = `${done} / ${state.questions.length} answered`;
+    $("qProgressChip").textContent = `${countAnswered()} / ${state.questions.length} answered`;
+    updateTimeline();
   }
 
   function renderQuestions() {
@@ -274,7 +371,10 @@
     state.questions = data.questions;
     state.selectedFaultId = data.faults[0]?.fault_id || null;
     state.lastInject = null;
+    state.lastReceipt = null;
+    state.patchTestedPassed = null;
 
+    ["statCardFiles", "statCardLoc", "statCardPaths", "statCardParse"].forEach((id) => $(id).classList.remove("pending"));
     $("kpiFiles").textContent = data.analysis.source_file_count;
     $("kpiLoc").textContent = data.analysis.total_lines;
     $("kpiPaths").textContent = (data.analysis.execution_paths || []).length;
@@ -311,8 +411,17 @@
     renderDepGraph(data.analysis);
     renderFaultCards();
     renderQuestions();
+    $("analyzeEmptyState").style.display = "none";
     $("analysisResults").style.display = "grid";
+    $("faultEmptyState").style.display = "none";
+    $("faultResults").style.display = "none";
+    $("traceEmptyState").style.display = "flex";
+    $("traceWorkspace").style.display = "none";
+    $("receiptEmptyState").style.display = "flex";
+    $("receiptShell").style.display = "none";
+    $("receiptActions").style.display = "none";
     markDone("analyze");
+    updateTimeline();
   }
 
   async function injectFault(faultId) {
@@ -334,6 +443,7 @@
     }
 
     state.lastInject = data;
+    state.patchTestedPassed = null;
     $("faultTitle").textContent = data.fault.title;
     $("faultDesc").textContent = data.fault.description;
     renderDiff(data.diff);
@@ -349,9 +459,46 @@
     $("hintBar").textContent = `Hint: ${data.fault.hint}`;
     $("hintBar").style.display = "none";
     $("patchEditor").value = data.editor_source;
+    updateEditorLineCount();
 
+    $("lfStatus").textContent = "Awaiting patch run";
+    $("lfStatus").className = "lf-status pending";
+    $("lfOutput").textContent = `Ready. Edit ${data.fault.file} above and click "Quick Test Patch" to run real tests.`;
+
+    $("traceEmptyState").style.display = "none";
+    $("traceWorkspace").style.display = "grid";
     markDone("fault");
     startTimer();
+    updateTimeline();
+  }
+
+  async function quickTestPatch() {
+    if (!state.sessionId || !state.lastInject) return;
+    $("lfStatus").textContent = "Running tests...";
+    $("lfStatus").className = "lf-status pending";
+    const res = await fetch("/api/test-patch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: state.sessionId,
+        patched_source: $("patchEditor").value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("lfStatus").textContent = "Error";
+      $("lfStatus").className = "lf-status fail";
+      $("lfOutput").textContent = data.error;
+      return;
+    }
+    const pr = data.patch_run;
+    state.patchTestedPassed = pr.passed;
+    $("lfStatus").textContent = pr.passed
+      ? `PASS (${pr.tests_run}/${pr.tests_run}) · ${pr.duration_ms}ms`
+      : `FAIL (${pr.failed_count} failed) · ${pr.duration_ms}ms`;
+    $("lfStatus").className = "lf-status " + (pr.passed ? "pass" : "fail");
+    $("lfOutput").textContent = pr.output;
+    updateTimeline();
   }
 
   async function evaluateDefense() {
@@ -381,17 +528,24 @@
     }
 
     clearInterval(state.timerHandle);
+    state.patchTestedPassed = data.patch_run.passed;
     state.lastReceipt = data.receipt;
     renderReceipt(data);
     $("verifyInput").value = JSON.stringify(data.receipt, null, 2);
+    $("evalStatus").textContent = "";
     markDone("trace");
     markDone("receipt");
+    updateTimeline();
     switchView("receipt");
   }
 
   function renderReceipt(data) {
     const r = data.receipt;
     const p = r.payload;
+    $("receiptEmptyState").style.display = "none";
+    $("receiptShell").style.display = "grid";
+    $("receiptActions").style.display = "flex";
+
     $("rId").textContent = p.receipt_id;
     $("rVerdict").textContent = p.verdict;
     $("rVerdict").className = "verdict-pill " + (p.verdict === "VERIFIED" ? "" : p.verdict === "PARTIAL" ? "partial" : "fail");
@@ -499,6 +653,7 @@
     const el = $("hintBar");
     el.style.display = el.style.display === "none" ? "block" : "none";
   });
+  $("btnTestPatch").addEventListener("click", quickTestPatch);
   $("btnEvaluate").addEventListener("click", evaluateDefense);
   $("btnCopyVerifyLink").addEventListener("click", async () => {
     if (!state.lastReceipt) return;

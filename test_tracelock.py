@@ -123,6 +123,9 @@ def run_all_checks() -> dict:
         duration_seconds=95.2,
     )
     assert verify_receipt(receipt)["valid"]
+    # Simulate JavaScript JSON.parse/stringify turning 35.0 -> 35 and 1.0 -> 1
+    js_roundtrip = json.loads(json.dumps(receipt).replace(".0", ""))
+    assert verify_receipt(js_roundtrip)["valid"], "Receipt failed after JS-style float->int normalization!"
     t_payload = copy.deepcopy(receipt)
     t_payload["payload"]["comprehension_score"] = 99
     assert not verify_receipt(t_payload)["valid"]

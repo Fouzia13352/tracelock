@@ -21,8 +21,21 @@ ED25519_PUBLIC_KEY_HEX = ED25519_PUBLIC_KEY.hex()
 SIGNING_SECRET = os.environ.get("TRACELOCK_SIGNING_SECRET", "tracelock-openverse26-demo-hmac-key-v1")
 
 
+def _norm_nums(obj):
+    """Normalize whole-number floats (e.g. 35.0 -> 35) so JSON round-trips through JS match identically."""
+    if isinstance(obj, bool):
+        return obj
+    if isinstance(obj, float):
+        return int(obj) if obj.is_integer() else obj
+    if isinstance(obj, dict):
+        return {k: _norm_nums(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_norm_nums(v) for v in obj]
+    return obj
+
+
 def _canonical_json(payload: dict) -> str:
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return json.dumps(_norm_nums(payload), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
 def get_public_key_info() -> dict:
@@ -61,10 +74,11 @@ def _compute_rubric_and_confidence(
     rubric = [
         {"criterion": "Counterfactual & Execution Trace", "weight": 35, "earned": round(trace_ratio * 35, 1), "detail": f"{gc.get('trace', 0)}/{gt.get('trace', 0)} trace predictions correct"},
         {"criterion": "Bug Diagnosis & Adaptive Follow-Up", "weight": 15, "earned": round(diag_ratio * 15, 1), "detail": f"{gc.get('diagnosis', 0)}/{gt.get('diagnosis', 0)} diagnosis/follow-up correct"},
-        {"criterion": "Live Sandbox Bug Fix", "weight": 35, "earned": 35.0 if patch_passed else 0.0, "detail": f"Sandbox tests {'PASSED' if patch_passed else 'FAILED'} ({tests_run} tests executed)"},
+        {"criterion": "Live Sandbox Bug Fix", "weight": 35, "earned": 35 if patch_passed else 0, "detail": f"Sandbox tests {'PASSED' if patch_passed else 'FAILED'} ({tests_run} tests executed)"},
         {"criterion": "Patch Consequence Understanding", "weight": 10, "earned": round(cons_combined * 10, 1), "detail": f"Consequence check + {trace_grade.get('rationale_note', '')}"},
-        {"criterion": "Baseline Fault Confirmation", "weight": 5, "earned": 5.0 if fault_detected else 0.0, "detail": "Original passed & injected bug genuinely failed" if fault_detected else "Fault baseline unconfirmed"},
+        {"criterion": "Baseline Fault Confirmation", "weight": 5, "earned": 5 if fault_detected else 0, "detail": "Original passed & injected bug genuinely failed" if fault_detected else "Fault baseline unconfirmed"},
     ]
+    rubric = [{**r, "earned": _norm_nums(r["earned"])} for r in rubric]
     total_score = round(min(100.0, sum(r["earned"] for r in rubric)))
 
     # Separate Evidence Confidence from Technical Correctness!

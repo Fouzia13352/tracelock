@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TraceLock — Execution-Verified Code Comprehension</title>
+  <title>TraceLock — Execution-Backed Code Comprehension</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
       </div>
       <div>
         <div class="brand-name">TraceLock <span class="ver-badge">v2</span></div>
-        <div class="brand-sub">Execution-Verified Code Comprehension &nbsp;&middot;&nbsp; OpenVerse '26 Final Demo</div>
+        <div class="brand-sub">Execution-Backed Code Comprehension &nbsp;&middot;&nbsp; OpenVerse '26 Final Demo</div>
       </div>
     </div>
     <nav class="step-nav" id="stepNav" aria-label="Workflow steps">
@@ -27,16 +27,42 @@
   </header>
 
   <main class="container">
-    <!-- STORY STRIP -->
-    <div class="story-bar">
-      <div class="story-copy">
-        <strong>The Story:</strong> Anyone can ship AI-generated code in minutes. Pick a real <b>Python</b> or <b>JavaScript</b> repository below and watch TraceLock verify genuine understanding in 5 minutes — no AI bans, no webcam proctoring.
+    <!-- PERSISTENT LIVE ASSESSMENT PROGRESS TIMELINE -->
+    <section class="timeline-card" aria-label="Live assessment progress timeline">
+      <div class="timeline-top">
+        <div class="timeline-title">
+          <span class="live-dot" id="timelineLiveDot"></span>
+          <span>Live Assessment Progress</span>
+          <span class="timeline-sub" id="timelineStatusText">Next step: Analyze a Python or JavaScript repository</span>
+        </div>
+        <button class="sec-status-btn" id="btnRunSecurity">
+          <span class="dot-ok"></span>
+          <span id="sandboxModeBadge">Sandbox Security Check</span>
+        </button>
       </div>
-      <button class="sec-status-btn" id="btnRunSecurity">
-        <span class="dot-ok"></span>
-        <span id="sandboxModeBadge">Sandbox Security Check</span>
-      </button>
-    </div>
+      <ol class="timeline" id="progressTimeline">
+        <li class="tl-step active" data-stage="analyze" data-nav="analyze">
+          <span class="tl-node">1</span>
+          <span class="tl-text"><strong>Repo Analyzed</strong><small id="tlSubAnalyze">Awaiting analysis</small></span>
+        </li>
+        <li class="tl-step upcoming" data-stage="fault" data-nav="fault">
+          <span class="tl-node">2</span>
+          <span class="tl-text"><strong>Fault Verified</strong><small id="tlSubFault">Pending step 1</small></span>
+        </li>
+        <li class="tl-step upcoming" data-stage="questions" data-nav="trace">
+          <span class="tl-node">3</span>
+          <span class="tl-text"><strong>Reasoning Q1–Q5</strong><small id="tlSubQuestions">0 / 5 answered</small></span>
+        </li>
+        <li class="tl-step upcoming" data-stage="patch" data-nav="trace">
+          <span class="tl-node">4</span>
+          <span class="tl-text"><strong>Live Patch Tested</strong><small id="tlSubPatch">Not tested yet</small></span>
+        </li>
+        <li class="tl-step upcoming" data-stage="receipt" data-nav="receipt">
+          <span class="tl-node">5</span>
+          <span class="tl-text"><strong>Receipt Signed</strong><small id="tlSubReceipt">No receipt yet</small></span>
+        </li>
+      </ol>
+    </section>
 
     <!-- SECURITY SELF-TEST DRAWER -->
     <section class="security-drawer" id="securityDrawer" style="display:none;">
@@ -56,9 +82,9 @@
       <div class="hero-card">
         <div class="hero-left">
           <div class="eyebrow">01 &mdash; MULTI-LANGUAGE AST &amp; BUSINESS LOGIC MAPPING</div>
-          <h1>Can you trace, debug, and safely modify the code you shipped?</h1>
+          <h1>Give evidence of understanding for the exact code you shipped.</h1>
           <p class="lead">
-            TraceLock parses Python and JavaScript/TypeScript repositories, locates entry points and execution paths, injects one real logic bug inside an isolated sandbox, tests multi-step reasoning, and signs an <strong>Ed25519</strong> Comprehension Receipt.
+            Instead of banning AI or guessing authorship, TraceLock parses <strong>Python</strong> and <strong>JavaScript/TypeScript</strong> repositories, traces entry-point paths, injects one real bug in an isolated sandbox, checks multi-step reasoning, and signs an <strong>Ed25519</strong> receipt.
           </p>
 
           <div class="sample-pills" role="group" aria-label="Sample repositories">
@@ -81,17 +107,26 @@
             </div>
             <button class="btn btn-primary" id="btnAnalyze">Analyze Repository &rarr;</button>
           </div>
-          <div class="status-line" id="analyzeStatus">Ready. Choose a bundled <b>Python</b> or <b>JavaScript</b> repo or paste any public GitHub URL.</div>
+          <div class="status-line" id="analyzeStatus">Ready. Pick a sample repo above or paste a public GitHub URL, then click <b>Analyze Repository</b>.</div>
         </div>
 
         <div class="hero-right">
           <div class="badge-stack">
-            <div class="mini-stat"><span class="num" id="kpiFiles">&mdash;</span><span class="lbl">Source Files</span></div>
-            <div class="mini-stat"><span class="num" id="kpiLoc">&mdash;</span><span class="lbl">Lines Parsed</span></div>
-            <div class="mini-stat"><span class="num" id="kpiPaths">&mdash;</span><span class="lbl">Exec Paths</span></div>
-            <div class="mini-stat"><span class="num" id="kpiParse">&mdash;</span><span class="lbl">Parse Time</span></div>
+            <div class="mini-stat pending" id="statCardFiles"><span class="num" id="kpiFiles">Pending</span><span class="lbl">Source Files</span></div>
+            <div class="mini-stat pending" id="statCardLoc"><span class="num" id="kpiLoc">Pending</span><span class="lbl">Lines Parsed</span></div>
+            <div class="mini-stat pending" id="statCardPaths"><span class="num" id="kpiPaths">Pending</span><span class="lbl">Exec Paths</span></div>
+            <div class="mini-stat pending" id="statCardParse"><span class="num" id="kpiParse">Pending</span><span class="lbl">Parse Time</span></div>
           </div>
-          <div class="hero-meta" id="heroMeta">Language: auto-detect (Python AST / JS-TS) &middot; Ed25519 Ready</div>
+          <div class="hero-meta" id="heroMeta">Awaiting analysis &middot; Auto-detects Python &amp; JS/TS &middot; Zero third-party pip packages</div>
+        </div>
+      </div>
+
+      <!-- Empty state before analysis -->
+      <div class="empty-state" id="analyzeEmptyState">
+        <div class="empty-icon">01</div>
+        <div>
+          <h3>Awaiting repository analysis</h3>
+          <p>Click <strong>Analyze Repository</strong> above (or select a sample pill) to inspect module criticality, business-logic impact, and traced entry-point call paths.</p>
         </div>
       </div>
 
@@ -107,17 +142,19 @@
               <span class="chip chip-teal" id="repoLabelChip">paypulse_ledger</span>
             </div>
           </div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Module &amp; Impact</th>
-                <th>Role</th>
-                <th>Fan-In/Out</th>
-                <th>Score</th>
-              </tr>
-            </thead>
-            <tbody id="criticalTableBody"></tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Module &amp; Impact</th>
+                  <th>Role</th>
+                  <th>In/Out</th>
+                  <th>Score</th>
+                </tr>
+              </thead>
+              <tbody id="criticalTableBody"></tbody>
+            </table>
+          </div>
           <div class="formula-note">
             <strong>Scoring:</strong> <code>3.0&times;fan_in + 1.5&times;fan_out + 0.9&times;complexity + 1.2&times;min(domain_keywords, 6)</code>
           </div>
@@ -142,9 +179,18 @@
       <div class="section-head">
         <div>
           <div class="eyebrow">02 &mdash; DISPOSABLE, NETWORK-BLOCKED FAULT SANDBOX</div>
-          <h1>Inject one subtle logic bug &mdash; prove genuine failure.</h1>
+          <h1>Inject one subtle logic bug &mdash; confirm genuine failure.</h1>
         </div>
         <div class="sandbox-tag" id="faultSandboxTag">Network Blocked &middot; Read-Only Source &middot; Auto Cleanup</div>
+      </div>
+
+      <div class="empty-state" id="faultEmptyState">
+        <div class="empty-icon">02</div>
+        <div>
+          <h3>No repository analyzed yet</h3>
+          <p>Analyze a repository in Step 01 first so TraceLock can discover valid logic faults inside its core modules.</p>
+          <button class="btn btn-sm btn-primary" data-jump="analyze">Go to Step 01: AST &amp; Paths &rarr;</button>
+        </div>
       </div>
 
       <div class="fault-picker" id="faultPicker"></div>
@@ -175,14 +221,14 @@
           <div class="run-compare">
             <div class="run-box pass">
               <div class="run-title">Baseline Repo</div>
-              <div class="run-status" id="baseStatus">PASS</div>
-              <div class="run-meta" id="baseMeta">&mdash;</div>
+              <div class="run-status" id="baseStatus">Awaiting</div>
+              <div class="run-meta" id="baseMeta">Not run yet</div>
             </div>
             <div class="arrow">&rarr;</div>
             <div class="run-box fail">
               <div class="run-title">After Fault Injection</div>
-              <div class="run-status" id="badStatus">FAIL</div>
-              <div class="run-meta" id="badMeta">&mdash;</div>
+              <div class="run-status" id="badStatus">Awaiting</div>
+              <div class="run-meta" id="badMeta">Not run yet</div>
             </div>
           </div>
           <div class="isolation-note" id="isolationNote"></div>
@@ -191,47 +237,74 @@
       </div>
     </section>
 
-    <!-- VIEW 3: MULTI-TYPE TRACE DEFENSE -->
+    <!-- VIEW 3: MULTI-TYPE TRACE DEFENSE & PROMINENT LIVE PATCH EDITOR -->
     <section class="view" id="view-trace">
       <div class="section-head">
         <div>
-          <div class="eyebrow">03 &mdash; HARDER-TO-FAKE REASONING &amp; LIVE PATCH DEFENSE</div>
-          <h1>Trace the path, diagnose the bug, and fix it live.</h1>
+          <div class="eyebrow">03 &mdash; REASONING DEFENSE &amp; LIVE CODE PATCH</div>
+          <h1>Answer the call-path questions &amp; fix the live bug.</h1>
         </div>
         <div class="timer-box" id="timerBox">&#9201; 05:00</div>
       </div>
 
-      <div class="grid-trace">
+      <div class="empty-state" id="traceEmptyState">
+        <div class="empty-icon">03</div>
+        <div>
+          <h3>Awaiting fault injection</h3>
+          <p>Complete Steps 01 and 02 to load repo-specific call-graph questions and the mutated sandbox file into the live code editor.</p>
+          <button class="btn btn-sm btn-primary" data-jump="analyze">Start Assessment &rarr;</button>
+        </div>
+      </div>
+
+      <div class="grid-trace" id="traceWorkspace" style="display:none;">
+        <!-- LEFT: QUESTIONS -->
         <div class="card">
           <div class="card-head">
             <div>
               <div class="eyebrow">PART A &middot; CALL-GRAPH GROUND TRUTH</div>
-              <h2>Reasoning, Diagnosis &amp; Adaptive Follow-Up</h2>
+              <h2>Reasoning &amp; Adaptive Follow-Up</h2>
             </div>
             <span class="chip chip-violet" id="qProgressChip">0 / 5 answered</span>
           </div>
           <div id="questionsContainer"></div>
           <div class="rationale-box">
-            <label for="rationaleInput" id="rationaleLabel">Explain why your patch prevents the bug (technical facts only — writing style is NOT penalized).</label>
+            <label for="rationaleInput" id="rationaleLabel">Explain why your patch prevents the bug (technical facts only &mdash; writing style is NOT penalized).</label>
             <textarea id="rationaleInput" rows="2" placeholder="e.g., Comparing against total_debit prevents the fee from pushing sender balance negative."></textarea>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
+        <!-- RIGHT: PROMINENT LIVE PATCH EDITOR + SIDE-BY-SIDE FEEDBACK -->
+        <div class="editor-hero-card">
+          <div class="editor-topbar">
             <div>
-              <div class="eyebrow">PART B &middot; LIVE SANDBOX PATCH</div>
-              <h2 id="editorFileTitle">ledger.py</h2>
+              <div class="eyebrow" style="color:#8CD600;">PART B &middot; LIVE SANDBOX PATCH EDITOR (KEY EVIDENCE)</div>
+              <div class="editor-file-row">
+                <span class="editor-dot red"></span><span class="editor-dot yellow"></span><span class="editor-dot green"></span>
+                <code id="editorFileTitle">Awaiting mutated file</code>
+                <span class="editor-meta-pill" id="editorLineCount">0 lines</span>
+              </div>
             </div>
-            <button class="btn btn-sm btn-ghost" id="btnHintToggle">Show Hint</button>
+            <button class="btn btn-sm btn-editor-ghost" id="btnHintToggle">Show Hint</button>
           </div>
+
           <div class="hint-bar" id="hintBar" style="display:none;"></div>
-          <textarea class="code-editor" id="patchEditor" spellcheck="false"></textarea>
-          <div class="editor-footer">
-            <span class="muted small">Original repo stays read-only. Patch runs in a disposable sandbox and gets Ed25519-signed.</span>
-            <button class="btn btn-accent" id="btnEvaluate">Run Sandbox &amp; Sign Ed25519 Receipt &check;</button>
+
+          <textarea class="code-editor prominent" id="patchEditor" spellcheck="false" placeholder="Mutated sandbox file will load here after Step 02..."></textarea>
+
+          <div class="editor-action-bar">
+            <button class="btn btn-editor-test" id="btnTestPatch">&#9654; Quick Test Patch</button>
+            <button class="btn btn-accent" id="btnEvaluate">Finish &amp; Sign Ed25519 Receipt &check;</button>
           </div>
-          <div id="evalStatus" class="status-line"></div>
+
+          <!-- LIVE TEST FEEDBACK PANEL DIRECTLY UNDER EDITOR -->
+          <div class="live-feedback" id="liveFeedbackPanel">
+            <div class="lf-header">
+              <span>Live Sandbox Test Feedback</span>
+              <span class="lf-status pending" id="lfStatus">Awaiting patch run</span>
+            </div>
+            <pre class="code-box terminal-box lf-output" id="lfOutput">Click "Quick Test Patch" to run the repository's real test suite against your edits before signing the receipt.</pre>
+          </div>
+          <div id="evalStatus" class="status-line" style="color:#C8E1DE;"></div>
         </div>
       </div>
     </section>
@@ -243,14 +316,31 @@
           <div class="eyebrow">04 &mdash; ASYMMETRIC PUBLIC-KEY VERIFICATION</div>
           <h1>Ed25519 Comprehension Receipt</h1>
         </div>
-        <div class="btn-group">
+        <div class="btn-group" id="receiptActions" style="display:none;">
           <button class="btn btn-ghost" id="btnCopyVerifyLink">Copy Verify Link</button>
           <button class="btn btn-ghost" id="btnDownloadJson">Download JSON</button>
           <button class="btn btn-primary" id="btnTestTamper">Simulate 1-Byte Tamper &rarr;</button>
         </div>
       </div>
 
-      <div class="receipt-shell">
+      <!-- HONEST EMPTY STATE (NO FAKE VERIFIED 100/100!) -->
+      <div class="receipt-empty-card" id="receiptEmptyState">
+        <div class="receipt-empty-ring">
+          <span>&mdash;</span>
+          <small>No result</small>
+        </div>
+        <div class="receipt-empty-copy">
+          <div class="verdict-pill neutral">NO RECEIPT GENERATED</div>
+          <h2>Complete an assessment to generate a signed receipt</h2>
+          <p>TraceLock never displays placeholder scores or a fake <code>VERIFIED 100/100</code> badge. Run through repository analysis, fault injection, reasoning questions, and your live sandbox patch to generate a real Ed25519-signed receipt.</p>
+          <div class="action-row">
+            <button class="btn btn-primary" data-jump="analyze">Start Assessment (Step 01) &rarr;</button>
+            <button class="btn btn-ghost" data-jump="verify">Verify an Existing Receipt</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="receipt-shell" id="receiptShell" style="display:none;">
         <div class="receipt-card">
           <div class="receipt-top">
             <div class="brand">
@@ -259,26 +349,26 @@
               </div>
               <div>
                 <div class="brand-name dark">TraceLock Receipt <span class="ver-badge dark">v2</span></div>
-                <div class="receipt-id" id="rId">TL-XXXX</div>
+                <div class="receipt-id" id="rId">Awaiting receipt</div>
               </div>
             </div>
-            <div class="verdict-pill" id="rVerdict">VERIFIED</div>
+            <div class="verdict-pill neutral" id="rVerdict">PENDING</div>
           </div>
 
           <div class="receipt-metrics">
             <div class="score-ring-wrap">
-              <div class="score-ring" id="rScoreRing"><span id="rScoreNum">100</span><small>/100</small></div>
+              <div class="score-ring" id="rScoreRing"><span id="rScoreNum">&mdash;</span><small>/100</small></div>
               <div class="muted small" style="margin:2px 0;">Technical Score</div>
-              <div class="conf-pill" id="rConfidence">HIGH CONFIDENCE</div>
+              <div class="conf-pill" id="rConfidence">Pending</div>
             </div>
             <div class="receipt-details">
-              <div><span class="k">Candidate</span><span class="v" id="rCandidate">&mdash;</span></div>
-              <div><span class="k">Repository</span><span class="v" id="rRepo">&mdash;</span></div>
-              <div><span class="k">Commit SHA</span><span class="v" id="rCommit">&mdash;</span></div>
-              <div><span class="k">Sandbox</span><span class="v" id="rSandbox">&mdash;</span></div>
-              <div><span class="k">Questions</span><span class="v" id="rTrace">&mdash;</span></div>
-              <div><span class="k">Live Patch</span><span class="v" id="rPatch">&mdash;</span></div>
-              <div><span class="k">Issued (UTC)</span><span class="v" id="rIssued">&mdash;</span></div>
+              <div><span class="k">Candidate</span><span class="v" id="rCandidate">Awaiting assessment</span></div>
+              <div><span class="k">Repository</span><span class="v" id="rRepo">Awaiting assessment</span></div>
+              <div><span class="k">Commit SHA</span><span class="v" id="rCommit">Pending</span></div>
+              <div><span class="k">Sandbox</span><span class="v" id="rSandbox">Pending</span></div>
+              <div><span class="k">Questions</span><span class="v" id="rTrace">0 / 0</span></div>
+              <div><span class="k">Live Patch</span><span class="v" id="rPatch">Not run</span></div>
+              <div><span class="k">Issued (UTC)</span><span class="v" id="rIssued">Pending</span></div>
             </div>
             <div class="fp-box">
               <div id="rMatrix"></div>
@@ -287,7 +377,7 @@
           </div>
 
           <div class="rubric-box">
-            <div class="k" style="margin-bottom:6px;">Explainable Scoring Breakdown</div>
+            <div class="k" style="margin-bottom:6px;">Explainable Scoring Breakdown (100 Points)</div>
             <div id="rRubricList"></div>
           </div>
 
@@ -299,9 +389,9 @@
           </div>
 
           <div class="crypto-block">
-            <div><span class="crypto-label">PAYLOAD SHA-256</span><code id="rSha">&mdash;</code></div>
-            <div><span class="crypto-label">ED25519 SIGNATURE</span><code id="rEdSig">&mdash;</code></div>
-            <div><span class="crypto-label">PUBLIC KEY ID</span><code id="rKeyId">&mdash;</code></div>
+            <div><span class="crypto-label">PAYLOAD SHA-256</span><code id="rSha">Pending</code></div>
+            <div><span class="crypto-label">ED25519 SIGNATURE</span><code id="rEdSig">Pending</code></div>
+            <div><span class="crypto-label">PUBLIC KEY ID</span><code id="rKeyId">Pending</code></div>
           </div>
 
           <div class="disclaimer-bar" id="rDisclaimer"></div>
@@ -333,17 +423,17 @@
         <div class="card">
           <div class="eyebrow">SERVER ED25519 PUBLIC KEY</div>
           <h2 style="margin-bottom:8px;">Independent Signature Verification</h2>
-          <p class="muted">Colleges and recruiters can verify receipts directly against this server's public key — without needing the private signing seed.</p>
+          <p class="muted">Colleges and recruiters can verify receipts directly against this server's public key &mdash; without needing the private signing seed.</p>
           <div class="pk-box">
-            <div><span class="k">Key ID:</span> <code id="pkId">loading...</code></div>
-            <div><span class="k">Public Key (hex):</span> <code id="pkHex" style="word-break:break-all;">loading...</code></div>
+            <div><span class="k">Key ID:</span> <code id="pkId">Fetching key...</code></div>
+            <div><span class="k">Public Key (hex):</span> <code id="pkHex" style="word-break:break-all;">Fetching key...</code></div>
           </div>
           <div class="lookup-row">
-            <input id="lookupReceiptId" type="text" placeholder="Look up by Receipt ID (e.g., TL-20261230-...)" />
+            <input id="lookupReceiptId" type="text" placeholder="Receipt ID (e.g., TL-20261230-...)" />
             <button class="btn btn-sm btn-ghost" id="btnLookupReceipt">Fetch Receipt</button>
           </div>
           <div class="disclaimer-bar" style="margin-top:10px;">
-            A valid signature proves <strong>what assessment was performed and what results were recorded</strong> — not who originally typed the repository.
+            A valid signature proves <strong>what assessment was performed and what results were recorded</strong> &mdash; not who originally typed the repository.
           </div>
         </div>
 

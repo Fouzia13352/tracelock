@@ -205,7 +205,7 @@ def _analyze_js_repo(root: Path, js_files: list[Path], top_k: int) -> dict:
     functions: list[FunctionInfo] = []
     import_edges: list[dict] = []
     test_files: list[str] = []
-    known_modules = {p.name.split(".")[0] for p in js_files}
+    known_modules = {p.name.split(".")[0] for p in js_files if ".test." not in p.name and ".spec." not in p.name}
 
     func_re = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)\s*\(([^)]*)\)")
     imp_re = re.compile(r"""(?:import\s+.*?\s+from\s+|require\s*\(\s*)['"]\.\/([^'"]+)['"]""")
@@ -213,8 +213,8 @@ def _analyze_js_repo(root: Path, js_files: list[Path], top_k: int) -> dict:
 
     for fpath in js_files:
         rel = fpath.relative_to(root).as_posix()
-        mod_name = fpath.name.split(".")[0]
         is_test = ".test." in fpath.name or ".spec." in fpath.name or fpath.stem.startswith("test_")
+        mod_name = fpath.stem if is_test else fpath.name.split(".")[0]
         if is_test:
             test_files.append(rel)
 
