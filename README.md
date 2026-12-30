@@ -1,57 +1,48 @@
-# TraceLock — Execution-Verified Code Comprehension Platform
+# TraceLock v2 — Execution-Verified Code Comprehension Platform
 
 **OpenVerse '26 · Round 3 Final Demo**  
-**Team Rockstars · Vignan University**  
-- **Team Leader:** Shaik Fouzia Firdouz
-- **Team Member:** Shaik Mujahid Basha
+**Team Rockstars · Vignan University** (Shaik Fouzia Firdouz & Shaik Mujahid Basha)  
+**Live Demo:** https://tracelock-rgow.onrender.com/
 
-TraceLock converts a Python repository into a personalized **5-minute live debugging defense** and outputs a **tamper-evident SHA-256 + HMAC-SHA256 signed Comprehension Receipt**.
+TraceLock converts a **Python** or **JavaScript/TypeScript** repository into a personalized **5-minute live debugging defense** and outputs an **Ed25519 public-key–signed Comprehension Receipt**.
 
 Instead of asking *"Did you use AI?"*, TraceLock proves *"Can you trace, debug, and safely modify the exact code you shipped?"*
 
----
+## What's New in v2 (Addressing All 7 Core Engineering Areas)
 
-## Run Locally or Inside NexusCode IDE (Zero Dependencies)
+1. **Hardened Sandbox Security (`core/sandbox.py`, `Dockerfile.sandbox`):**
+   - Full Docker container runner (`--network=none`, `--read-only`, `--cpus=0.5`, `--memory=128m`, `--pids-limit=64`, `--cap-drop=ALL`, non-root user) when Docker is available.
+   - Guarded disposable fallback when Docker isn't present: socket-level outbound network blocker, sanitized env (no secret leaks), path-traversal rejection, 8s timeout, read-only source guarantee, and automatic cleanup.
+   - Live **"Run Self-Test"** button in the UI (`POST /api/security-check`) verifying all 4 probes live.
+2. **Multi-Language Intelligent Analysis (`core/ast_analyzer.py`):**
+   - Supports **Python AST** (`paypulse_ledger`) AND **JavaScript/TypeScript** (`cartguard_js`, using `node --test`).
+   - Detects **entry points**, traces multi-hop BFS **execution paths**, and assigns weighted business-logic roles + impact descriptions.
+3. **Harder-to-Fake Reasoning Defense (`core/trace_engine.py`):**
+   - 5 distinct question types: **counterfactual reversal**, **concrete execution trace**, **bug diagnosis**, **adaptive follow-up**, and **patch consequence**.
+   - Optional short technical rationale checked for concrete invariant facts (never penalizing writing style). Answer keys stay strictly server-side.
+4. **Explainable Rubric & Evidence Confidence (`core/receipt.py`):**
+   - Transparent 100-point rubric (`35%` trace, `15%` diagnosis/follow-up, `35%` live patch, `10%` patch consequence + rationale, `5%` baseline fault confirmation).
+   - Separates **Technical Score (0–100)** from **Evidence Confidence** (`HIGH`/`MEDIUM`/`LOW`).
+5. **Ed25519 Public-Key Verification (`core/ed25519.py`, `GET /api/public-key`):**
+   - Pure-Python RFC 8032 **Ed25519** signing (verified against Test Vector 1, zero external deps!) + SHA-256 + Git commit SHA + assessment config + test summary.
+   - Standalone **Public Verify** tab with server public key, receipt ID lookup, shareable verify link, and honest scope disclaimer (*"Proves what assessment was performed and recorded — not who typed the original repository."*).
+6. **Reproducible Evaluation Benchmark (`eval_benchmark.py`):**
+   - Measures real local metrics across both Python and JavaScript sample repos (no invented user claims).
+7. **Responsive, Story-Driven UI/UX (`web/`):**
+   - Live progress stepper, sample repo switcher pills, execution-path explorer, live security drawer, itemized rubric bars, and full mobile/desktop responsiveness.
 
-Requires **Python 3.10+** (standard library only — no `pip install` or API keys needed).
+## Run Locally or in NexusCode IDE (Zero Dependencies)
 
 ```bash
-git clone <YOUR_GITHUB_REPO_URL>
+git clone https://github.com/Fouzia13352/tracelock.git
 cd tracelock
-python test_tracelock.py   # Verifies all 5 stages end to end
-python server.py           # Starts web app at http://127.0.0.1:8765
+python test_tracelock.py   # Runs RFC 8032 Ed25519 + security + Python + JS checks
+python eval_benchmark.py   # Runs reproducible Python + JS benchmark metrics
+python server.py           # Starts app at http://127.0.0.1:8765
 ```
 
-To open in **NexusCode IDE**: open the cloned `tracelock` folder in your workspace and run the two commands above in the integrated terminal.
-
----
-
-## Deploy Live Demo (Render Free Tier)
-
-This repository includes `render.yaml`, `Procfile`, and `requirements.txt` for one-click cloud hosting:
-1. Push this repository to GitHub.
-2. Go to [render.com](https://render.com) → **New +** → **Web Service** → connect your GitHub repo (or use **Blueprint** to auto-read `render.yaml`).
-3. Render automatically runs `python test_tracelock.py` during build and starts `python server.py` on `0.0.0.0:$PORT`.
-4. Copy the generated `https://tracelock-xxxx.onrender.com` URL as your **Live Demo link** for Round 3.
-
----
-
-## Automated Verification (`python test_tracelock.py`)
-
-Verifies all 5 pipeline stages:
-1. **AST & Dependency Mapping:** Parses Python files with `ast`, ranks load-bearing modules, and assigns role tags using weighted identity scoring (`module name > classes/functions > body`).
-2. **Baseline Sandbox Run:** Executes all 6 unit tests on `sample_repos/paypulse_ledger` in a clean disposable temporary directory.
-3. **Fault Injection (100% Kill Rate):** Injects all 3 built-in subtle bugs (`F-LEDGER-FEE-BYPASS`, `F-AUTH-EXPIRY-FLIP`, `F-FEES-MIN-DROP`), verifies each breaks real tests, and confirms restored patches pass again.
-4. **Counterfactual Trace Engine:** Generates 3 call-path impact questions and verifies both perfect (`3/3`) and partial (`2/3`) grading.
-5. **Cryptographic Receipt & Tamper Detection:** Verifies valid receipts pass and detects both a 1-point payload score edit and a 1-character signature flip.
-
-## What Changed From Round 2 → Round 3
-
-- **Fixed AST Role-Tag Heuristic** (documented on Page 10 of our Round 2 report): `core/ast_analyzer.py` now weights module, class, and function names above imports so `ledger.py` tags as `state-flow`, `api.py` as `api-route`, `fees.py` as `policy-logic`, `auth.py` as `auth-boundary`, and `audit.py` as `integrity-log`.
-- **Cloud-Ready Deployment:** `server.py` now binds `HOST` (`0.0.0.0` default) and `PORT` env vars, plus `render.yaml`, `Procfile`, and `TRACELOCK_BASE_URL` support in `core/receipt.py`.
-- **Clean GitHub Repo:** Added `.gitignore`, removed temporary browser artifacts, and added the Round 3 submission kit.
-
-## Built Today vs. Production Roadmap
-
-- **Built & Working Today:** Python AST & dependency graph analyzer, weighted criticality & role classification, 3 semantic fault injections + generic guard-flip fallback, isolated ephemeral temp-dir subprocess sandbox (sanitized env, path-traversal guard, 8s timeout), 3-question counterfactual trace engine (answer keys stripped server-side), live patch editor & test re-runner, SHA-256 + HMAC-SHA256 signed JSON receipt, deterministic visual digest matrix SVG, and live 1-byte tamper verifier.
-- **Production Roadmap:** Multi-language `tree-sitter` parsing (JS/TS/Go/Java), hardened Docker/E2B microVM sandboxes with zero network egress and cgroups, Ed25519 asymmetric public-key signing, standard scannable QR codes with a hosted verification registry, and CampusCode / LMS / ATS integrations.
+For Docker-isolated sandbox mode locally:
+```bash
+docker build -f Dockerfile.sandbox -t tracelock-sandbox:latest .
+python server.py
+```

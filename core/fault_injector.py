@@ -1,4 +1,4 @@
-"""Subtle AST-guided fault injection producing genuine, reproducible test failures."""
+"""Subtle AST-guided fault injection for Python & JavaScript/TypeScript repositories."""
 from __future__ import annotations
 
 import difflib
@@ -19,8 +19,8 @@ class FaultTemplate:
     hint: str
 
 
-# High-signal semantic mutation catalog (plus dynamic AST fallback for arbitrary repos)
 BUILTIN_FAULTS: list[FaultTemplate] = [
+    # Python fintech ledger faults
     FaultTemplate(
         fault_id="F-LEDGER-FEE-BYPASS",
         title="Omit platform fee from balance sufficiency guard",
@@ -67,6 +67,52 @@ BUILTIN_FAULTS: list[FaultTemplate] = [
         ),
         hint="Check what `calculate_fee(10.0, 'standard')` returns when `raw_fee` is 0.15.",
     ),
+    # JavaScript checkout faults
+    FaultTemplate(
+        fault_id="F-JS-STOCK-GUARD",
+        title="Allow checkout to reserve more stock than available",
+        file="inventory.mjs",
+        function="reserveStock",
+        line_hint=6,
+        original_snippet="  if (available < qty) {",
+        faulty_snippet="  if (available > qty) {",
+        category="state-flow",
+        description=(
+            "The inventory guard comparator is inverted from `<` to `>`, causing valid orders "
+            "to fail while over-sold orders drive remaining stock negative."
+        ),
+        hint="Trace `reserveStock({ SKU1: 2 }, 'SKU1', 3)` on line 6.",
+    ),
+    FaultTemplate(
+        fault_id="F-JS-TAX-BASE",
+        title="Apply tax before subtracting coupon discount",
+        file="pricing.mjs",
+        function="calculateTotal",
+        line_hint=17,
+        original_snippet="  const taxable = Math.max(0, subtotal - discount);",
+        faulty_snippet="  const taxable = Math.max(0, subtotal);",
+        category="policy-logic",
+        description=(
+            "Tax is now computed on the full pre-discount subtotal instead of the discounted "
+            "amount, silently overcharging every customer who uses a coupon."
+        ),
+        hint="Inspect line 17 in `calculateTotal` — should `discount` reduce `taxable`?",
+    ),
+    FaultTemplate(
+        fault_id="F-JS-AUTH-EXPIRY",
+        title="Accept expired checkout sessions",
+        file="auth.mjs",
+        function="validateSession",
+        line_hint=7,
+        original_snippet="  if (nowMs > session.expiresAt) {",
+        faulty_snippet="  if (nowMs < session.expiresAt) {",
+        category="auth-boundary",
+        description=(
+            "Inverted expiration comparison causes expired sessions to pass checkout "
+            "authorization while active sessions are blocked."
+        ),
+        hint="Trace `validateSession({ userId: 'u1', expiresAt: 1000 }, 1500)`.",
+    ),
 ]
 
 
@@ -83,7 +129,7 @@ def _make_diff(file_name: str, original: str, mutated: str) -> str:
 
 
 def list_faults_for_repo(files_map: dict[str, str]) -> list[dict]:
-    """Return applicable faults (catalog matches first, then generic AST comparison flips)."""
+    """Return applicable faults (catalog matches first, then generic comparison flips for Py/JS/TS)."""
     applicable: list[dict] = []
     for tpl in BUILTIN_FAULTS:
         if tpl.file in files_map and tpl.original_snippet in files_map[tpl.file]:
@@ -99,43 +145,41 @@ def list_faults_for_repo(files_map: dict[str, str]) -> list[dict]:
                 "original_snippet": tpl.original_snippet,
                 "faulty_snippet": tpl.faulty_snippet,
             })
-
     if applicable:
         return applicable
 
-    # Generic fallback for arbitrary Python repos: flip first comparison operator in non-test file
-    replacements = [(" < ", " <= "), (" > ", " < "), (" == ", " != "), (" >= ", " > ")]
+    replacements = [(" < ", " <= "), (" > ", " < "), (" == ", " != "), (" === ", " !== "), (" >= ", " > ")]
     for rel_path, content in sorted(files_map.items()):
-        if "test" in rel_path.lower() or not rel_path.endswith(".py"):
+        if "test" in rel_path.lower() or "spec" in rel_path.lower():
             continue
         for idx, line in enumerate(content.splitlines(), start=1):
             stripped = line.strip()
-            if stripped.startswith("#") or stripped.startswith("if "):
-                if not stripped.startswith("if "):
-                    continue
-                for old, new in replacements:
-                    if old in line:
-                        mutated_line = line.replace(old, new, 1)
-                        applicable.append({
-                            "fault_id": f"F-AUTO-{rel_path.replace('/', '_')}-{idx}",
-                            "title": f"Flip comparison operator `{old.strip()}` → `{new.strip()}` in {rel_path}",
-                            "file": rel_path,
-                            "function": "conditional-guard",
-                            "line_hint": idx,
-                            "category": "auto-mutation",
-                            "description": f"Automated AST-style boundary mutation on line {idx} of `{rel_path}`.",
-                            "hint": f"Inspect the boundary condition on line {idx} of `{rel_path}`.",
-                            "original_snippet": line,
-                            "faulty_snippet": mutated_line,
-                        })
-                        if len(applicable) >= 3:
-                            return applicable
-                        break
+            if stripped.startswith("#") or stripped.startswith("//"):
+                continue
+            if not (stripped.startswith("if ") or stripped.startswith("if(")):
+                continue
+            for old, new in replacements:
+                if old in line:
+                    mutated_line = line.replace(old, new, 1)
+                    applicable.append({
+                        "fault_id": f"F-AUTO-{rel_path.replace('/', '_')}-{idx}",
+                        "title": f"Flip comparison operator `{old.strip()}` → `{new.strip()}` in {rel_path}",
+                        "file": rel_path,
+                        "function": "conditional-guard",
+                        "line_hint": idx,
+                        "category": "auto-mutation",
+                        "description": f"Automated boundary mutation on line {idx} of `{rel_path}`.",
+                        "hint": f"Inspect the boundary condition on line {idx} of `{rel_path}`.",
+                        "original_snippet": line,
+                        "faulty_snippet": mutated_line,
+                    })
+                    if len(applicable) >= 3:
+                        return applicable
+                    break
     return applicable
 
 
 def apply_fault(original_source: str, fault: dict) -> tuple[str, str]:
-    """Apply a single fault replacement and return (mutated_source, unified_diff)."""
     orig_snip = fault["original_snippet"]
     bad_snip = fault["faulty_snippet"]
     if orig_snip not in original_source:

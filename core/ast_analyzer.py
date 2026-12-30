@@ -1,18 +1,29 @@
-"""Real Python AST & dependency graph analyzer for load-bearing module discovery."""
+"""Multi-language static analyzer (Python AST + JavaScript/TypeScript parser) with execution-path tracing."""
 from __future__ import annotations
 
 import ast
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 CRITICAL_KEYWORDS = {
-    "auth", "token", "verify", "secret", "role", "password", "hmac", "sign",
-    "ledger", "balance", "transfer", "debit", "credit", "fee", "limit",
-    "payment", "api", "route", "post", "audit", "hash", "chain",
+    "auth", "token", "verify", "secret", "role", "password", "hmac", "sign", "session", "validate",
+    "ledger", "balance", "transfer", "debit", "credit", "fee", "limit", "discount", "tax", "total",
+    "payment", "checkout", "stock", "inventory", "reserve", "api", "route", "post", "audit", "hash", "chain",
 }
 
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", "dist", "build"}
+ROLE_IMPACT = {
+    "auth-boundary": "Guards access control and session validity; faults risk unauthorized execution.",
+    "api-route": "Entry-point handler orchestrating downstream validation, state, and policy calls.",
+    "state-flow": "Mutates core balances or inventory state; faults corrupt consistency invariants.",
+    "policy-logic": "Computes pricing, fees, taxes, or limits; faults cause financial or policy drift.",
+    "integrity-log": "Records tamper-evident audit trails; faults break verifiability and forensics.",
+    "core-logic": "Contains primary application logic and conditional branching.",
+}
+
+SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", "dist", "build", "report_assets", "DRIVE_UPLOAD_FOLDER"}
+JS_EXTS = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"}
 
 
 @dataclass
@@ -29,7 +40,6 @@ class FunctionInfo:
 
 
 def _cyclomatic_complexity(node: ast.AST) -> int:
-    """Estimate McCabe cyclomatic complexity of a function/method AST node."""
     score = 1
     for child in ast.walk(node):
         if isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp)):
@@ -41,25 +51,27 @@ def _cyclomatic_complexity(node: ast.AST) -> int:
     return score
 
 
+def _js_complexity(body: str) -> int:
+    return 1 + len(re.findall(r"\b(?:if|else if|for|while|case|catch)\b|&&|\|\||\?", body))
+
+
 def _classify_role(
     mod_name: str,
     func_names: list[str] | str = "",
     class_names: list[str] | None = None,
     source_slice: str = "",
 ) -> str:
-    """Classify module/function role using weighted identity signals (name > classes/functions > body)."""
+    """Weighted identity classifier: module name (5) > classes/functions (3) > body slice (1)."""
     role_keywords: dict[str, tuple[str, ...]] = {
-        "auth-boundary": ("auth", "token", "hmac", "role", "password", "login", "verify_token", "sign_token"),
-        "api-route": ("api", "route", "handler", "endpoint", "controller", "post_", "get_", "put_", "delete_"),
+        "auth-boundary": ("auth", "token", "hmac", "role", "password", "login", "session", "validate_session", "verify_token", "sign_token"),
+        "api-route": ("api", "route", "handler", "endpoint", "controller", "checkout", "post_", "get_", "processcheckout"),
         "integrity-log": ("audit", "hash", "chain", "verify_chain", "receipt", "signature"),
-        "state-flow": ("ledger", "balance", "state", "transfer", "debit", "credit", "account"),
-        "policy-logic": ("fee", "limit", "price", "calc", "rate", "quota", "discount"),
+        "state-flow": ("ledger", "balance", "state", "transfer", "debit", "credit", "account", "inventory", "stock", "reserve"),
+        "policy-logic": ("fee", "limit", "price", "pricing", "calc", "rate", "quota", "discount", "tax", "total"),
     }
-
     funcs_text = func_names if isinstance(func_names, str) else " ".join(func_names)
     classes_text = " ".join(class_names or [])
-
-    primary = f"{mod_name}".lower()
+    primary = mod_name.lower()
     secondary = f"{classes_text} {funcs_text}".lower()
     body = source_slice[:220].lower()
 
@@ -77,7 +89,6 @@ def _classify_role(
         if score > best_score:
             best_score = score
             best_role = role
-
     return best_role
 
 
@@ -89,25 +100,36 @@ def _extract_call_name(call_node: ast.Call) -> str | None:
     return None
 
 
-def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
-    """Parse all Python source files and return AST metrics, dependency graph, and top critical modules."""
-    root = Path(repo_path).resolve()
-    if not root.is_dir():
-        raise FileNotFoundError(f"Repository path not found: {root}")
+def _trace_execution_paths(entry_points: list[str], call_edges: list[dict], max_paths: int = 4) -> list[list[str]]:
+    """Trace multi-hop BFS execution paths starting from detected entry-point functions."""
+    adj: dict[str, list[str]] = {}
+    for edge in call_edges:
+        adj.setdefault(edge["source"], []).append(edge["target"])
 
-    py_files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        for fname in sorted(filenames):
-            if fname.endswith(".py"):
-                py_files.append(Path(dirpath) / fname)
+    paths: list[list[str]] = []
+    for entry in entry_points:
+        queue: list[list[str]] = [[entry]]
+        while queue and len(paths) < max_paths:
+            path = queue.pop(0)
+            last = path[-1]
+            nxt = [t for t in adj.get(last, []) if t not in path]
+            if not nxt:
+                if len(path) >= 2:
+                    paths.append(path)
+            else:
+                for target in nxt[:3]:
+                    if len(path) < 5:
+                        queue.append([*path, target])
+                    elif len(path) >= 2:
+                        paths.append(path)
+    return paths
 
+
+def _analyze_python_repo(root: Path, py_files: list[Path], top_k: int) -> dict:
     modules: dict[str, dict] = {}
     functions: list[FunctionInfo] = []
     import_edges: list[dict] = []
-    source_files: dict[str, str] = {}
     test_files: list[str] = []
-
     known_modules = {p.stem for p in py_files}
 
     for fpath in py_files:
@@ -118,7 +140,6 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
             test_files.append(rel)
 
         src = fpath.read_text(encoding="utf-8", errors="replace")
-        source_files[rel] = src
         tree = ast.parse(src, filename=rel)
 
         imports: set[str] = set()
@@ -138,7 +159,6 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
             elif isinstance(node, ast.ClassDef):
                 classes.append(node.name)
 
-        # Collect top-level functions and class methods
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 calls = sorted({c for c in (_extract_call_name(n) for n in ast.walk(node) if isinstance(n, ast.Call)) if c})
@@ -161,6 +181,7 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
         for target in sorted(imports):
             import_edges.append({"source": mod_name, "target": target, "is_test": is_test})
 
+        role = _classify_role(mod_name, sorted(set(mod_funcs)), classes, "")
         modules[mod_name] = {
             "name": mod_name,
             "file": rel,
@@ -172,16 +193,97 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
             "fan_in": 0,
             "fan_out": len(imports),
             "complexity": sum(f.complexity for f in functions if f.module == mod_name),
-            "role_tag": _classify_role(mod_name, sorted(set(mod_funcs)), classes, ""),
+            "role_tag": role,
+            "business_impact": ROLE_IMPACT.get(role, ROLE_IMPACT["core-logic"]),
         }
 
-    # Compute fan-in (excluding test files for structural centrality, also track total fan-in)
-    for edge in import_edges:
-        if edge["target"] in modules:
-            if not edge["is_test"]:
-                modules[edge["target"]]["fan_in"] += 1
+    return _finalize_analysis(root, "python", py_files, test_files, modules, functions, import_edges, top_k)
 
-    # Score non-test modules for "load-bearing" criticality
+
+def _analyze_js_repo(root: Path, js_files: list[Path], top_k: int) -> dict:
+    modules: dict[str, dict] = {}
+    functions: list[FunctionInfo] = []
+    import_edges: list[dict] = []
+    test_files: list[str] = []
+    known_modules = {p.name.split(".")[0] for p in js_files}
+
+    func_re = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)\s*\(([^)]*)\)")
+    imp_re = re.compile(r"""(?:import\s+.*?\s+from\s+|require\s*\(\s*)['"]\.\/([^'"]+)['"]""")
+    call_re = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+
+    for fpath in js_files:
+        rel = fpath.relative_to(root).as_posix()
+        mod_name = fpath.name.split(".")[0]
+        is_test = ".test." in fpath.name or ".spec." in fpath.name or fpath.stem.startswith("test_")
+        if is_test:
+            test_files.append(rel)
+
+        src = fpath.read_text(encoding="utf-8", errors="replace")
+        imports: set[str] = set()
+        for m in imp_re.finditer(src):
+            target = Path(m.group(1)).name.split(".")[0]
+            if target in known_modules and target != mod_name:
+                imports.add(target)
+
+        mod_funcs: list[str] = []
+        lines = src.splitlines()
+        for idx, line in enumerate(lines, start=1):
+            fm = func_re.search(line)
+            if fm:
+                fname = fm.group(1)
+                args = [a.strip().split("=")[0].strip() for a in fm.group(2).split(",") if a.strip()]
+                mod_funcs.append(fname)
+                if not is_test:
+                    slice_body = "\n".join(lines[idx - 1:min(len(lines), idx + 20)])
+                    calls = sorted({c for c in call_re.findall(slice_body) if c not in {fname, "if", "for", "while", "catch", "switch", "Number", "Math", "Error"}})
+                    functions.append(FunctionInfo(
+                        name=fname,
+                        module=mod_name,
+                        file=rel,
+                        line=idx,
+                        end_line=min(len(lines), idx + 15),
+                        complexity=_js_complexity(slice_body),
+                        calls=calls,
+                        args=args,
+                        role_tag=_classify_role(fname, [fname], None, slice_body),
+                    ))
+
+        for target in sorted(imports):
+            import_edges.append({"source": mod_name, "target": target, "is_test": is_test})
+
+        role = _classify_role(mod_name, sorted(set(mod_funcs)), None, "")
+        modules[mod_name] = {
+            "name": mod_name,
+            "file": rel,
+            "is_test": is_test,
+            "lines": len(lines),
+            "imports": sorted(imports),
+            "classes": [],
+            "functions": sorted(set(mod_funcs)),
+            "fan_in": 0,
+            "fan_out": len(imports),
+            "complexity": sum(f.complexity for f in functions if f.module == mod_name),
+            "role_tag": role,
+            "business_impact": ROLE_IMPACT.get(role, ROLE_IMPACT["core-logic"]),
+        }
+
+    return _finalize_analysis(root, "javascript", js_files, test_files, modules, functions, import_edges, top_k)
+
+
+def _finalize_analysis(
+    root: Path,
+    language: str,
+    all_files: list[Path],
+    test_files: list[str],
+    modules: dict[str, dict],
+    functions: list[FunctionInfo],
+    import_edges: list[dict],
+    top_k: int,
+) -> dict:
+    for edge in import_edges:
+        if edge["target"] in modules and not edge["is_test"]:
+            modules[edge["target"]]["fan_in"] += 1
+
     scored_modules = []
     for mod in modules.values():
         if mod["is_test"]:
@@ -194,13 +296,10 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
             + min(kw_hits, 6) * 1.2,
             2,
         )
-        entry = {**mod, "criticality_score": score, "keyword_hits": kw_hits}
-        scored_modules.append(entry)
-
+        scored_modules.append({**mod, "criticality_score": score, "keyword_hits": kw_hits})
     scored_modules.sort(key=lambda m: m["criticality_score"], reverse=True)
     critical_modules = scored_modules[:top_k]
 
-    # Build function-level internal call edges
     internal_func_map: dict[str, list[str]] = {}
     for fi in functions:
         internal_func_map.setdefault(fi.name, []).append(f"{fi.module}.{fi.name}")
@@ -216,16 +315,29 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
                         seen_calls.add((src_id, dst_id))
                         call_edges.append({"source": src_id, "target": dst_id})
 
-    # Reverse call lookup: who calls each function
     reverse_callers: dict[str, list[str]] = {}
     for ce in call_edges:
         reverse_callers.setdefault(ce["target"], []).append(ce["source"])
 
+    # Detect entry points: functions with outgoing calls and zero internal callers (or api-route role)
+    all_func_ids = [f"{fi.module}.{fi.name}" for fi in functions]
+    entry_points = [
+        f"{fi.module}.{fi.name}"
+        for fi in functions
+        if (not reverse_callers.get(f"{fi.module}.{fi.name}") and any(e["source"] == f"{fi.module}.{fi.name}" for e in call_edges))
+        or fi.role_tag == "api-route"
+    ]
+    if not entry_points and all_func_ids:
+        entry_points = all_func_ids[:2]
+    entry_points = list(dict.fromkeys(entry_points))
+    execution_paths = _trace_execution_paths(entry_points, call_edges, max_paths=4)
+
     return {
         "repo_name": root.name,
         "repo_path": str(root),
-        "total_files": len(py_files),
-        "source_file_count": len(py_files) - len(test_files),
+        "language": language,
+        "total_files": len(all_files),
+        "source_file_count": len(all_files) - len(test_files),
         "test_files": test_files,
         "total_lines": sum(m["lines"] for m in modules.values() if not m["is_test"]),
         "total_functions": len(functions),
@@ -234,6 +346,8 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
         "import_edges": import_edges,
         "call_edges": call_edges,
         "reverse_callers": reverse_callers,
+        "entry_points": entry_points,
+        "execution_paths": execution_paths,
         "functions": [
             {
                 "id": f"{fi.module}.{fi.name}",
@@ -246,8 +360,33 @@ def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
                 "args": fi.args,
                 "calls": fi.calls,
                 "role_tag": fi.role_tag,
+                "business_impact": ROLE_IMPACT.get(fi.role_tag, ROLE_IMPACT["core-logic"]),
                 "callers": reverse_callers.get(f"{fi.module}.{fi.name}", []),
             }
             for fi in sorted(functions, key=lambda x: (-x.complexity, x.module, x.line))
         ],
     }
+
+
+def analyze_repository(repo_path: str | Path, top_k: int = 5) -> dict:
+    """Auto-detect Python or JavaScript/TypeScript repository and perform static analysis + path tracing."""
+    root = Path(repo_path).resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"Repository path not found: {root}")
+
+    py_files: list[Path] = []
+    js_files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for fname in sorted(filenames):
+            p = Path(dirpath) / fname
+            if p.suffix == ".py":
+                py_files.append(p)
+            elif p.suffix in JS_EXTS:
+                js_files.append(p)
+
+    if py_files:
+        return _analyze_python_repo(root, py_files, top_k)
+    if js_files:
+        return _analyze_js_repo(root, js_files, top_k)
+    raise ValueError("No supported Python (.py) or JavaScript/TypeScript (.js/.mjs/.ts) files found.")
