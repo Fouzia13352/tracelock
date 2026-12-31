@@ -149,13 +149,22 @@ def _analyze_python_repo(root: Path, py_files: list[Path], top_k: int) -> dict:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    base = alias.name.split(".")[0]
-                    if base in known_modules and base != mod_name:
-                        imports.add(base)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                base = node.module.split(".")[0]
-                if base in known_modules and base != mod_name:
-                    imports.add(base)
+                    for part in alias.name.split("."):
+                        if part in known_modules and part != mod_name:
+                            imports.add(part)
+            elif isinstance(node, ast.ImportFrom):
+                if node.module:
+                    parts = [p for p in node.module.split(".") if p]
+                    tail = parts[-1] if parts else ""
+                    if tail in known_modules and tail != mod_name:
+                        imports.add(tail)
+                    else:
+                        for part in parts:
+                            if part in known_modules and part != mod_name:
+                                imports.add(part)
+                for alias in node.names:
+                    if alias.name in known_modules and alias.name != mod_name:
+                        imports.add(alias.name)
             elif isinstance(node, ast.ClassDef):
                 classes.append(node.name)
 

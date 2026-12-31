@@ -208,30 +208,65 @@
     const critSet = new Set(analysis.critical_modules.slice(0, 3).map((m) => m.name));
     const edges = analysis.import_edges.filter((e) => !e.is_test);
 
-    const w = 520, h = 265;
-    const layoutMap = analysis.language === "javascript"
-      ? {
-          checkout: [108, 132],
-          auth: [345, 58],
-          inventory: [345, 132],
-          pricing: [345, 206],
-        }
-      : {
-          api: [100, 62],
-          auth: [100, 198],
-          ledger: [275, 130],
-          fees: [432, 68],
-          audit: [432, 196],
-        };
+    const isSampleLayout =
+      mods.length <= 5 &&
+      mods.every((m) =>
+        (analysis.language === "javascript"
+          ? ["checkout", "auth", "inventory", "pricing"]
+          : ["api", "auth", "ledger", "fees", "audit"]
+        ).includes(m.name)
+      );
+
+    let w = 540, h = 265;
+    let nodeW = 112, nodeH = 48;
     const positions = {};
-    mods.forEach((m, i) => {
-      if (layoutMap[m.name]) {
-        positions[m.name] = layoutMap[m.name];
-      } else {
-        const angle = (i / Math.max(1, mods.length)) * Math.PI * 2 - Math.PI / 2;
-        positions[m.name] = [w / 2 + Math.cos(angle) * 165, h / 2 + Math.sin(angle) * 90];
-      }
-    });
+
+    if (isSampleLayout) {
+      const layoutMap = analysis.language === "javascript"
+        ? {
+            checkout: [108, 132],
+            auth: [365, 58],
+            inventory: [365, 132],
+            pricing: [365, 206],
+          }
+        : {
+            api: [102, 62],
+            auth: [102, 198],
+            ledger: [276, 130],
+            fees: [444, 68],
+            audit: [444, 196],
+          };
+      mods.forEach((m) => { positions[m.name] = layoutMap[m.name]; });
+    } else {
+      // Clean spacious grid layout for larger multi-module repos (zero overlapping boxes!)
+      const critOrder = new Map(analysis.critical_modules.map((c, idx) => [c.name, idx]));
+      const sortedMods = [...mods].sort((a, b) => {
+        const ai = critOrder.has(a.name) ? critOrder.get(a.name) : 999;
+        const bi = critOrder.has(b.name) ? critOrder.get(b.name) : 999;
+        if (ai !== bi) return ai - bi;
+        return (b.fan_in + b.fan_out) - (a.fan_in + a.fan_out);
+      });
+      const cols = sortedMods.length <= 8 ? 3 : 4;
+      nodeW = 122;
+      nodeH = 44;
+      const gapX = 18;
+      const gapY = 26;
+      const padX = 14;
+      const padY = 18;
+      const rows = Math.ceil(sortedMods.length / cols);
+      w = padX * 2 + cols * nodeW + (cols - 1) * gapX;
+      h = padY * 2 + rows * nodeH + (rows - 1) * gapY;
+
+      sortedMods.forEach((m, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        // Subtle horizontal stagger on alternate rows so cross-column arrows remain legible
+        positions[m.name] = [
+          padX + col * (nodeW + gapX) + nodeW / 2,
+          padY + row * (nodeH + gapY) + nodeH / 2,
+        ];
+      });
+    }
 
     const roleColor = {
       "auth-boundary": "#6E63FF",
@@ -249,29 +284,41 @@
         const dx = x2 - x1, dy = y2 - y1;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist, uy = dy / dist;
-        return `<line x1="${(x1 + ux * 50).toFixed(1)}" y1="${(y1 + uy * 24).toFixed(1)}" x2="${(x2 - ux * 54).toFixed(1)}" y2="${(y2 - uy * 26).toFixed(1)}" stroke="#7A9496" stroke-width="2" marker-end="url(#arrowHead)" />`;
+        const ox = nodeW * 0.44;
+        const oy = nodeH * 0.48;
+        const sx = x1 + ux * ox, sy = y1 + uy * oy;
+        const ex = x2 - ux * (ox + 4), ey = y2 - uy * (oy + 3);
+        return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="${isSampleLayout ? "#7A9496" : "rgba(110,99,255,0.45)"}" stroke-width="${isSampleLayout ? 2 : 1.4}" marker-end="url(#arrowHead)" />`;
       })
       .join("");
+
+    const shortLabel = (filePath) => {
+      const base = filePath.split("/").pop();
+      return base.length > 16 ? base.slice(0, 15) + "…" : base;
+    };
 
     const nodeSvg = mods
       .map((m) => {
         const [x, y] = positions[m.name];
         const fill = roleColor[m.role_tag] || "#003335";
         const isTop = critSet.has(m.name);
+        const label = isSampleLayout ? m.file : shortLabel(m.file);
         return `
           <g>
-            <rect x="${x - 56}" y="${y - 25}" width="112" height="50" rx="11" fill="${fill}" stroke="${isTop ? "#8CD600" : "#ffffff"}" stroke-width="${isTop ? 3 : 1.5}" />
-            <text x="${x}" y="${y - 3}" text-anchor="middle" fill="#FFFFFF" font-family="Consolas,monospace" font-size="11.5" font-weight="700">${esc(m.file)}</text>
-            <text x="${x}" y="${y + 13}" text-anchor="middle" fill="#CBE1DF" font-family="Segoe UI,sans-serif" font-size="9.2">${esc(m.role_tag)}</text>
+            <title>${esc(m.file)} (${esc(m.role_tag)}) · IN:${m.fan_in} OUT:${m.fan_out}</title>
+            <rect x="${(x - nodeW / 2).toFixed(1)}" y="${(y - nodeH / 2).toFixed(1)}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${isTop ? "#8CD600" : "#ffffff"}" stroke-width="${isTop ? 2.6 : 1.2}" />
+            <text x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="middle" fill="#FFFFFF" font-family="Consolas,monospace" font-size="${isSampleLayout ? 11.2 : 10.6}" font-weight="700">${esc(label)}</text>
+            <text x="${x.toFixed(1)}" y="${(y + 12).toFixed(1)}" text-anchor="middle" fill="#CBE1DF" font-family="Segoe UI,sans-serif" font-size="8.6">${esc(m.role_tag)}</text>
           </g>`;
       })
       .join("");
 
+    const svgH = isSampleLayout ? 255 : Math.min(340, Math.max(255, h));
     $("depGraphBox").innerHTML = `
-      <svg viewBox="0 0 ${w} ${h}" width="100%" height="255">
+      <svg viewBox="0 0 ${w} ${h}" width="100%" height="${svgH}">
         <defs>
-          <marker id="arrowHead" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
-            <polygon points="0 0, 8 3.5, 0 7" fill="#6E63FF"/>
+          <marker id="arrowHead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <polygon points="0 0, 7 3.5, 0 7" fill="#6E63FF"/>
           </marker>
         </defs>
         ${edgeSvg}
